@@ -1,0 +1,971 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Evolution</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #0a0a0f;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    font-family: 'Courier New', monospace;
+    color: #aaa;
+    overflow: hidden;
+  }
+
+  #simCanvas {
+    display: block;
+    cursor: crosshair;
+    max-width: 100vw;
+    max-height: 100vh;
+  }
+
+  /* ── Stats panel ── */
+  #statsPanel {
+    position: fixed;
+    top: 10px;
+    right: 10px;
+    width: 240px;
+    background: rgba(4, 4, 18, 0.88);
+    border: 1px solid #1e2440;
+    border-radius: 8px;
+    padding: 12px;
+    backdrop-filter: blur(6px);
+    font-size: 11px;
+    line-height: 1.6;
+    user-select: none;
+  }
+
+  #statsPanel h3 {
+    color: #6cf;
+    font-size: 11px;
+    margin-bottom: 8px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    opacity: 0.8;
+  }
+
+  #popChart {
+    width: 100%;
+    height: 70px;
+    display: block;
+    margin-bottom: 8px;
+    border: 1px solid #1a1f30;
+    border-radius: 3px;
+  }
+
+  #popDisplay {
+    color: #7df;
+    font-size: 13px;
+    text-align: right;
+    margin-bottom: 10px;
+  }
+
+  .stat-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-top: 7px;
+    color: #556;
+    font-size: 10px;
+  }
+
+  .stat-row span:last-child {
+    color: #9ab;
+    font-size: 11px;
+  }
+
+  .bar-bg {
+    background: #0d0d1a;
+    border-radius: 3px;
+    height: 7px;
+    margin: 3px 0 0 0;
+    overflow: hidden;
+  }
+
+  .bar-fill {
+    height: 100%;
+    border-radius: 3px;
+    transition: width 0.5s ease;
+    width: 0%;
+  }
+
+  #barSpeed { background: linear-gradient(90deg, #c44, #f84); }
+  #barSight { background: linear-gradient(90deg, #44c, #4af); }
+  #barMeta  { background: linear-gradient(90deg, #4c4, #af6); }
+
+  #tickDisplay {
+    color: #334;
+    font-size: 10px;
+    text-align: right;
+    margin-top: 8px;
+  }
+
+  /* ── Controls ── */
+  #controls {
+    position: fixed;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    background: rgba(4, 4, 18, 0.88);
+    padding: 7px 18px;
+    border-radius: 24px;
+    border: 1px solid #1e2440;
+    backdrop-filter: blur(6px);
+    white-space: nowrap;
+  }
+
+  button {
+    background: #12122a;
+    color: #8af;
+    border: 1px solid #2a305a;
+    border-radius: 12px;
+    padding: 4px 13px;
+    font-family: 'Courier New', monospace;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+
+  button:hover  { background: #1e1e40; }
+  button:active { background: #2e2e60; }
+
+  label {
+    font-size: 10px;
+    color: #556;
+  }
+
+  input[type=range] {
+    width: 80px;
+    accent-color: #6af;
+    cursor: pointer;
+  }
+
+  #speedValue {
+    color: #6af;
+    font-size: 11px;
+    min-width: 22px;
+    display: inline-block;
+  }
+
+  #hint {
+    position: fixed;
+    bottom: 58px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 10px;
+    color: #222;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+
+<canvas id="simCanvas"></canvas>
+
+<div id="statsPanel">
+  <h3>Populatie</h3>
+  <canvas id="popChart" width="196" height="70"></canvas>
+  <div id="popDisplay">
+    <span id="preyCount" style="color:#6df">—</span> prooidieren&nbsp;<span id="predCount" style="color:#f64">—</span> roofdieren
+  </div>
+
+  <div class="stat-row"><span>Snelheid</span><span id="valSpeed">—</span></div>
+  <div class="bar-bg"><div class="bar-fill" id="barSpeed"></div></div>
+
+  <div class="stat-row"><span>Zichtbereik</span><span id="valSight">—</span></div>
+  <div class="bar-bg"><div class="bar-fill" id="barSight"></div></div>
+
+  <div class="stat-row"><span>Metabolisme</span><span id="valMeta">—</span></div>
+  <div class="bar-bg"><div class="bar-fill" id="barMeta"></div></div>
+
+  <div id="tickDisplay">tick 0</div>
+</div>
+
+<div id="controls">
+  <button id="btnPlay">▶ Play</button>
+  <label>Snelheid&nbsp;<input type="range" id="sldSpeed" min="1" max="10" value="1"></label>
+  <span id="speedValue">1×</span>
+  <button id="btnReset">↺ Reset</button>
+</div>
+
+<div id="hint">klik op canvas = voedsel plaatsen · D = debug-overlay</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════════
+// SECTION 1 — CONFIG
+// ═══════════════════════════════════════════════════════════════════
+const CONFIG = {
+  COLS: 160,
+  ROWS: 90,
+  CELL_SIZE: 8,           // canvas: 1280 × 720
+
+  FOOD_INIT_PROB:   0.08,
+  FOOD_SPREAD_PROB:       0.03,
+  FOOD_DECAY_PROB:        0.005,
+  FOOD_SPONTANEOUS_PROB:  0.0004, // kans dat een lege cel voedsel krijgt zonder buren
+
+  INITIAL_POPULATION: 60,
+  MAX_POPULATION:    400,
+  FOOD_ENERGY_VALUE:  35,
+  INITIAL_ENERGY:     60,
+  ENERGY_CAP:        300,
+  MAX_AGE:          2000, // ticks; zorgt voor constante doorstroming
+
+  INITIAL_PREDATORS:    8,
+  MAX_PREDATORS:       60,
+  MAX_AGE_PREDATOR:  1500,
+  PREY_ENERGY_VALUE:   65, // energie die een roofdier krijgt door een prooi te eten
+  PREDATOR_GENOME_RANGES: {
+    speed:      [1.5, 5.5],
+    sight:      [2,   10 ],
+    metabolism: [0.10, 0.45],
+    size:       [6,   16  ],
+    repro:      [120, 280 ],
+  },
+
+  GENOME_RANGES: {
+    speed:      [0.5,  4.0],
+    sight:      [1,    8  ],
+    metabolism: [0.02, 0.15],
+    size:       [3,    10 ],
+    repro:      [80,   180],
+    hue:        [0,    360],
+  },
+  MUTATION_RATE: 0.12,
+
+  HISTORY_LENGTH:       300,
+  STATS_SAMPLE_INTERVAL: 10,
+
+  BG_COLOR:   '#0a0a0f',
+  FOOD_COLOR: '#39ff14',
+  FOOD_GLOW:   7,
+};
+
+// ═══════════════════════════════════════════════════════════════════
+// SECTION 2 — GENOME
+// ═══════════════════════════════════════════════════════════════════
+const Genome = {
+  /** Returns a random genome with all fields in [0, 1]. */
+  random() {
+    return {
+      speed:      Math.random(),
+      sight:      Math.random(),
+      metabolism: Math.random(),
+      size:       Math.random(),
+      repro:      Math.random(),
+      hue:        Math.random(),
+    };
+  },
+
+  /** Maps a normalised [0,1] gene to its real-world range. */
+  decode(g, key) {
+    const [lo, hi] = CONFIG.GENOME_RANGES[key];
+    return lo + g[key] * (hi - lo);
+  },
+
+  /** Returns a new, slightly mutated copy of a genome. */
+  mutate(g) {
+    const r = CONFIG.MUTATION_RATE;
+    const result = {};
+    for (const key of Object.keys(g)) {
+      const drift = (Math.random() + Math.random() - 1.0) * r; // roughly normal
+      result[key] = Math.max(0, Math.min(1, g[key] + drift));
+    }
+    return result;
+  },
+
+  /**
+   * Derives a CSS color string from a genome.
+   * Hue  → color wheel position (pure identity)
+   * Sat  → driven by speed  (fast = vivid)
+   * Light → driven by metabolism (efficient = bright)
+   */
+  color(g) {
+    const hue   = Genome.decode(g, 'hue');
+    const sat   = 55 + g.speed * 35;
+    const light = 38 + (1 - g.metabolism) * 32;
+    return `hsl(${hue.toFixed(0)},${sat.toFixed(0)}%,${light.toFixed(0)}%)`;
+  },
+};
+
+// ═══════════════════════════════════════════════════════════════════
+// SECTION 3 — ENVIRONMENT  (CA food grid)
+// ═══════════════════════════════════════════════════════════════════
+class Environment {
+  constructor() {
+    this.cols = CONFIG.COLS;
+    this.rows = CONFIG.ROWS;
+    this.grid  = new Uint8Array(this.cols * this.rows);
+    this._next = new Uint8Array(this.cols * this.rows);
+  }
+
+  seed() {
+    const p = CONFIG.FOOD_INIT_PROB;
+    for (let i = 0; i < this.grid.length; i++) {
+      this.grid[i] = Math.random() < p ? 1 : 0;
+    }
+  }
+
+  /**
+   * One CA step using Von Neumann 4-neighbourhood (toroidal).
+   * Double-buffered so all reads use the state from the previous tick.
+   */
+  update() {
+    const { cols, rows, grid, _next } = this;
+    const sp = CONFIG.FOOD_SPREAD_PROB;
+    const dp = CONFIG.FOOD_DECAY_PROB;
+    const sr = CONFIG.FOOD_SPONTANEOUS_PROB;
+
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const i = y * cols + x;
+
+        if (grid[i] === 1) {
+          _next[i] = Math.random() < dp ? 0 : 1;
+        } else {
+          const n = grid[((y - 1 + rows) % rows) * cols + x];
+          const s = grid[((y + 1)        % rows) * cols + x];
+          const w = grid[y * cols + (x - 1 + cols) % cols];
+          const e = grid[y * cols + (x + 1)        % cols];
+          _next[i] = ((n + s + w + e > 0 && Math.random() < sp) || Math.random() < sr) ? 1 : 0;
+        }
+      }
+    }
+
+    this.grid.set(_next);
+  }
+
+  /** Eat the food at grid cell (gx, gy). Returns energy gained. */
+  consumeAt(gx, gy) {
+    const i = gy * this.cols + gx;
+    if (this.grid[i] === 1) {
+      this.grid[i] = 0;
+      return CONFIG.FOOD_ENERGY_VALUE;
+    }
+    return 0;
+  }
+
+  /**
+   * Returns all food cells within Manhattan distance `radius`
+   * of grid position (cx, cy).
+   */
+  getFoodInRadius(cx, cy, radius) {
+    const r     = Math.ceil(radius);
+    const cells = [];
+    const { cols, rows, grid } = this;
+
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.abs(dx) + Math.abs(dy) > radius) continue;
+        const gx = ((cx + dx) + cols) % cols;
+        const gy = ((cy + dy) + rows) % rows;
+        if (grid[gy * cols + gx] === 1) cells.push({ x: gx, y: gy });
+      }
+    }
+    return cells;
+  }
+
+  /** Place a small food cluster (for click interaction). */
+  placeFood(gx, gy) {
+    const { cols, rows, grid } = this;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const x = ((gx + dx) + cols) % cols;
+        const y = ((gy + dy) + rows) % rows;
+        grid[y * cols + x] = 1;
+      }
+    }
+  }
+
+  /** Remove food at a single cell (hook for future interaction modes). */
+  removeFood(gx, gy) {
+    if (gx >= 0 && gx < this.cols && gy >= 0 && gy < this.rows)
+      this.grid[gy * this.cols + gx] = 0;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// SECTION 4 — CREATURE
+// ═══════════════════════════════════════════════════════════════════
+let _idCounter = 0;
+
+class Creature {
+  constructor(x, y, genome) {
+    this.id     = _idCounter++;
+    this.x      = x;
+    this.y      = y;
+    this.genome = genome;
+    this.energy = CONFIG.INITIAL_ENERGY;
+    this.age    = 0;
+    this.dead   = false;
+    this._angle = Math.random() * Math.PI * 2;
+
+    // Cache decoded phenotype values (immutable during lifetime)
+    this._speed  = Genome.decode(genome, 'speed');
+    this._sight  = Genome.decode(genome, 'sight');
+    this._meta   = Genome.decode(genome, 'metabolism');
+    this._size   = Genome.decode(genome, 'size');
+    this._repro  = Genome.decode(genome, 'repro');
+    this._color  = Genome.color(genome);
+  }
+
+  /**
+   * Update this creature for one tick.
+   * Returns a new Creature (offspring) if reproduction occurred, else null.
+   */
+  update(env, creatures, predators = []) {
+    const CS = CONFIG.CELL_SIZE;
+    const W  = CONFIG.COLS * CS;
+    const H  = CONFIG.ROWS * CS;
+
+    // ── 1. Passive energy cost + max levensduur
+    this.energy -= this._meta;
+    if (this.energy <= 0 || this.age >= CONFIG.MAX_AGE) { this.dead = true; return null; }
+
+    // ── 2. Detecteer dichtstbijzijnde roofdier binnen zichtradius (vlucht heeft prioriteit)
+    const fleeRadius = this._sight * CS * 1.5;
+    let fleeAngle = null;
+    let nearestPredSq = fleeRadius * fleeRadius;
+    for (const p of predators) {
+      let dx = p.x - this.x;
+      let dy = p.y - this.y;
+      if (dx >  W * 0.5) dx -= W;
+      if (dx < -W * 0.5) dx += W;
+      if (dy >  H * 0.5) dy -= H;
+      if (dy < -H * 0.5) dy += H;
+      const sq = dx * dx + dy * dy;
+      if (sq < nearestPredSq) { nearestPredSq = sq; fleeAngle = Math.atan2(-dy, -dx); }
+    }
+
+    // ── 3. Beweeg: vlucht, voedsel zoeken, of ronddwalen
+    if (fleeAngle !== null) {
+      this._angle = fleeAngle;
+      this.x += Math.cos(this._angle) * this._speed * 1.2;
+      this.y += Math.sin(this._angle) * this._speed * 1.2;
+    } else {
+      const gx = Math.floor(this.x / CS);
+      const gy = Math.floor(this.y / CS);
+      const foodCells = env.getFoodInRadius(gx, gy, this._sight);
+
+      if (foodCells.length > 0) {
+        let bestSq = Infinity, bdx = 0, bdy = 0;
+        for (const fc of foodCells) {
+          const tx = fc.x * CS + CS * 0.5;
+          const ty = fc.y * CS + CS * 0.5;
+          let dx = tx - this.x;
+          let dy = ty - this.y;
+          if (dx >  W * 0.5) dx -= W;
+          if (dx < -W * 0.5) dx += W;
+          if (dy >  H * 0.5) dy -= H;
+          if (dy < -H * 0.5) dy += H;
+          const sq = dx * dx + dy * dy;
+          if (sq < bestSq) { bestSq = sq; bdx = dx; bdy = dy; }
+        }
+        const len = Math.sqrt(bdx * bdx + bdy * bdy) || 1;
+        this._angle = Math.atan2(bdy, bdx);
+        this.x += (bdx / len) * this._speed;
+        this.y += (bdy / len) * this._speed;
+      } else {
+        this._angle += (Math.random() - 0.5) * 0.28;
+        this.x += Math.cos(this._angle) * this._speed * 0.65;
+        this.y += Math.sin(this._angle) * this._speed * 0.65;
+      }
+    }
+
+    // ── 4. Wrap positie (toroidale wereld)
+    this.x = ((this.x % W) + W) % W;
+    this.y = ((this.y % H) + H) % H;
+
+    // ── 5. Eet voedsel op huidige cel (ook tijdens vlucht)
+    const egx = Math.floor(this.x / CS);
+    const egy = Math.floor(this.y / CS);
+    this.energy += env.consumeAt(egx, egy);
+    if (this.energy > CONFIG.ENERGY_CAP) this.energy = CONFIG.ENERGY_CAP;
+
+    this.age++;
+
+    // ── 6. Reproduceer
+    if (this.energy > this._repro && creatures.length < CONFIG.MAX_POPULATION) {
+      const jitter = 12;
+      const ox = this.x + (Math.random() - 0.5) * jitter;
+      const oy = this.y + (Math.random() - 0.5) * jitter;
+      const offspring = new Creature(ox, oy, Genome.mutate(this.genome));
+      offspring.energy = this.energy * 0.4;
+      this.energy     *= 0.6;
+      return offspring;
+    }
+
+    return null;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// SECTION 4b — PREDATOR
+// ═══════════════════════════════════════════════════════════════════
+const PredGenome = {
+  random() {
+    return { speed: Math.random(), sight: Math.random(),
+             metabolism: Math.random(), size: Math.random(), repro: Math.random() };
+  },
+
+  decode(g, key) {
+    const [lo, hi] = CONFIG.PREDATOR_GENOME_RANGES[key];
+    return lo + g[key] * (hi - lo);
+  },
+
+  mutate(g) {
+    const r = CONFIG.MUTATION_RATE;
+    const result = {};
+    for (const key of Object.keys(g)) {
+      result[key] = Math.max(0, Math.min(1, g[key] + (Math.random() + Math.random() - 1) * r));
+    }
+    return result;
+  },
+
+  /** Rood/oranje palet: snelle roofdieren = oranje, trage = purperrood */
+  color(g) {
+    const hue   = (330 + g.speed * 50) % 360;
+    const sat   = 75 + g.speed * 15;
+    const light = 30 + (1 - g.metabolism) * 20;
+    return `hsl(${hue.toFixed(0)},${sat.toFixed(0)}%,${light.toFixed(0)}%)`;
+  },
+};
+
+class Predator {
+  constructor(x, y, genome) {
+    this.id     = _idCounter++;
+    this.x      = x;
+    this.y      = y;
+    this.genome = genome;
+    this.energy = CONFIG.PREY_ENERGY_VALUE;
+    this.age    = 0;
+    this.dead   = false;
+    this._angle = Math.random() * Math.PI * 2;
+
+    this._speed = PredGenome.decode(genome, 'speed');
+    this._sight = PredGenome.decode(genome, 'sight');
+    this._meta  = PredGenome.decode(genome, 'metabolism');
+    this._size  = PredGenome.decode(genome, 'size');
+    this._repro = PredGenome.decode(genome, 'repro');
+    this._color = PredGenome.color(genome);
+  }
+
+  /** Update roofdier voor één tick. Geeft nakomelingen terug bij reproductie, anders null. */
+  update(creatures, predators) {
+    const CS = CONFIG.CELL_SIZE;
+    const W  = CONFIG.COLS * CS;
+    const H  = CONFIG.ROWS * CS;
+
+    // ── 1. Energiekosten + maximale leeftijd
+    this.energy -= this._meta;
+    if (this.energy <= 0 || this.age >= CONFIG.MAX_AGE_PREDATOR) { this.dead = true; return null; }
+
+    // ── 2. Zoek dichtstbijzijnde prooi binnen zichtradius
+    const sightPxSq = (this._sight * CS) * (this._sight * CS);
+    let bestSq = sightPxSq, target = null, tbdx = 0, tbdy = 0;
+
+    for (const prey of creatures) {
+      if (prey.dead) continue;
+      let dx = prey.x - this.x;
+      let dy = prey.y - this.y;
+      if (dx >  W * 0.5) dx -= W;
+      if (dx < -W * 0.5) dx += W;
+      if (dy >  H * 0.5) dy -= H;
+      if (dy < -H * 0.5) dy += H;
+      const sq = dx * dx + dy * dy;
+      if (sq < bestSq) { bestSq = sq; target = prey; tbdx = dx; tbdy = dy; }
+    }
+
+    // ── 3. Stuur naar prooi of dwaal rond
+    if (target) {
+      const len = Math.sqrt(tbdx * tbdx + tbdy * tbdy) || 1;
+      this._angle = Math.atan2(tbdy, tbdx);
+      this.x += (tbdx / len) * this._speed;
+      this.y += (tbdy / len) * this._speed;
+
+      // ── 4. Dood prooi bij contact
+      const killDistSq = (this._size + target._size) * (this._size + target._size);
+      if (tbdx * tbdx + tbdy * tbdy < killDistSq) {
+        target.dead = true;
+        this.energy = Math.min(this.energy + CONFIG.PREY_ENERGY_VALUE, CONFIG.ENERGY_CAP);
+      }
+    } else {
+      this._angle += (Math.random() - 0.5) * 0.2;
+      this.x += Math.cos(this._angle) * this._speed * 0.5;
+      this.y += Math.sin(this._angle) * this._speed * 0.5;
+    }
+
+    // ── 5. Wrap
+    this.x = ((this.x % W) + W) % W;
+    this.y = ((this.y % H) + H) % H;
+
+    this.age++;
+
+    // ── 6. Reproduceer
+    if (this.energy > this._repro && predators.length < CONFIG.MAX_PREDATORS) {
+      const jitter = 16;
+      const ox = this.x + (Math.random() - 0.5) * jitter;
+      const oy = this.y + (Math.random() - 0.5) * jitter;
+      const offspring = new Predator(ox, oy, PredGenome.mutate(this.genome));
+      offspring.energy = this.energy * 0.45;
+      this.energy     *= 0.55;
+      return offspring;
+    }
+
+    return null;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// SECTION 5 — SIMULATION
+// ═══════════════════════════════════════════════════════════════════
+class Simulation {
+  constructor(statsTracker) {
+    this.env       = new Environment();
+    this.creatures = [];
+    this.predators = [];
+    this.tick      = 0;
+    this.stats     = statsTracker;
+  }
+
+  init() {
+    this.env.seed();
+    this.creatures = [];
+    this.predators = [];
+    _idCounter = 0;
+    const W = CONFIG.COLS * CONFIG.CELL_SIZE;
+    const H = CONFIG.ROWS * CONFIG.CELL_SIZE;
+    for (let i = 0; i < CONFIG.INITIAL_POPULATION; i++) {
+      this.creatures.push(new Creature(Math.random() * W, Math.random() * H, Genome.random()));
+    }
+    for (let i = 0; i < CONFIG.INITIAL_PREDATORS; i++) {
+      this.predators.push(new Predator(Math.random() * W, Math.random() * H, PredGenome.random()));
+    }
+    this.tick = 0;
+  }
+
+  /** Advance the simulation by `steps` ticks. */
+  step(steps) {
+    for (let s = 0; s < steps; s++) {
+      this.env.update();
+
+      // Prooidieren updaten (met roofdierlijst voor vluchtgedrag)
+      const newCreatures = [];
+      for (const c of this.creatures) {
+        const offspring = c.update(this.env, this.creatures, this.predators);
+        if (offspring) newCreatures.push(offspring);
+      }
+
+      // Roofdieren updaten (jagen op prooidieren)
+      const newPredators = [];
+      for (const p of this.predators) {
+        const offspring = p.update(this.creatures, this.predators);
+        if (offspring) newPredators.push(offspring);
+      }
+
+      this.creatures = this.creatures.filter(c => !c.dead);
+      this.predators = this.predators.filter(p => !p.dead);
+      for (const nb of newCreatures) this.creatures.push(nb);
+      for (const nb of newPredators) this.predators.push(nb);
+
+      this.tick++;
+
+      if (this.tick % CONFIG.STATS_SAMPLE_INTERVAL === 0) {
+        this.stats.record(this.creatures, this.predators, this.tick);
+      }
+    }
+  }
+
+  reset() {
+    this.init();
+    this.stats.reset();
+    this.stats.record(this.creatures, this.predators, 0);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// SECTION 6 — RENDERER
+// ═══════════════════════════════════════════════════════════════════
+class Renderer {
+  constructor(ctx) {
+    this.ctx   = ctx;
+    this.debug = false;
+  }
+
+  draw(env, creatures, predators = []) {
+    const ctx    = this.ctx;
+    const CS     = CONFIG.CELL_SIZE;
+    const W      = CONFIG.COLS * CS;
+    const H      = CONFIG.ROWS * CS;
+    const TWO_PI = Math.PI * 2;
+
+    // 1. Clear background
+    ctx.fillStyle = CONFIG.BG_COLOR;
+    ctx.fillRect(0, 0, W, H);
+
+    // 2. Draw food grid (één shadow-context voor alle cellen)
+    ctx.save();
+    ctx.shadowBlur  = CONFIG.FOOD_GLOW;
+    ctx.shadowColor = CONFIG.FOOD_COLOR;
+    ctx.fillStyle   = CONFIG.FOOD_COLOR;
+    const { cols, rows, grid } = env;
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        if (grid[y * cols + x] === 1) {
+          ctx.fillRect(x * CS + 1, y * CS + 1, CS - 2, CS - 2);
+        }
+      }
+    }
+    ctx.restore();
+
+    // 3. Teken prooidieren (cirkels)
+    for (const c of creatures) {
+      ctx.save();
+      ctx.shadowBlur  = 12;
+      ctx.shadowColor = c._color;
+      ctx.fillStyle   = c._color;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, c._size, 0, TWO_PI);
+      ctx.fill();
+
+      // Richtingsstip ("neus")
+      const nx = c.x + Math.cos(c._angle) * c._size * 0.6;
+      const ny = c.y + Math.sin(c._angle) * c._size * 0.6;
+      ctx.shadowBlur = 0;
+      ctx.fillStyle  = 'rgba(255,255,255,0.85)';
+      ctx.beginPath();
+      ctx.arc(nx, ny, c._size * 0.27, 0, TWO_PI);
+      ctx.fill();
+
+      if (this.debug) {
+        ctx.strokeStyle = 'rgba(100,200,255,0.12)';
+        ctx.lineWidth   = 0.8;
+        ctx.shadowBlur  = 0;
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, c._sight * CS, 0, TWO_PI);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 4. Teken roofdieren (driehoeken)
+    for (const p of predators) {
+      ctx.save();
+      ctx.shadowBlur  = 16;
+      ctx.shadowColor = p._color;
+      ctx.fillStyle   = p._color;
+
+      // Puntige driehoek gericht in bewegingsrichting
+      const s = p._size;
+      const a = p._angle;
+      ctx.beginPath();
+      ctx.moveTo(p.x + Math.cos(a)         * s * 1.5,   // punt (neus)
+                 p.y + Math.sin(a)         * s * 1.5);
+      ctx.lineTo(p.x + Math.cos(a + 2.25)  * s * 0.95,  // linker vleugel
+                 p.y + Math.sin(a + 2.25)  * s * 0.95);
+      ctx.lineTo(p.x + Math.cos(a - 2.25)  * s * 0.95,  // rechter vleugel
+                 p.y + Math.sin(a - 2.25)  * s * 0.95);
+      ctx.closePath();
+      ctx.fill();
+
+      if (this.debug) {
+        ctx.strokeStyle = 'rgba(255,100,60,0.15)';
+        ctx.lineWidth   = 0.8;
+        ctx.shadowBlur  = 0;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p._sight * CS, 0, TWO_PI);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// SECTION 7 — STATS TRACKER
+// ═══════════════════════════════════════════════════════════════════
+class StatsTracker {
+  constructor() {
+    this.history = [];
+    this._chartCtx = document.getElementById('popChart').getContext('2d');
+  }
+
+  reset() {
+    this.history = [];
+  }
+
+  record(creatures, predators, tick) {
+    const n = creatures.length;
+    let speed = 0, sight = 0, meta = 0;
+    for (const c of creatures) { speed += c._speed; sight += c._sight; meta += c._meta; }
+    this.history.push({
+      tick,
+      pop:  n,
+      pred: predators.length,
+      speed: n > 0 ? speed / n : 0,
+      sight: n > 0 ? sight / n : 0,
+      meta:  n > 0 ? meta  / n : 0,
+    });
+    if (this.history.length > CONFIG.HISTORY_LENGTH) this.history.shift();
+  }
+
+  updateDOM(tick) {
+    if (this.history.length === 0) return;
+    const h = this.history[this.history.length - 1];
+
+    document.getElementById('preyCount').textContent = h.pop;
+    document.getElementById('predCount').textContent = h.pred;
+    document.getElementById('tickDisplay').textContent = `tick ${tick}`;
+
+    // Bars — map average to % of possible range
+    const [sLo, sHi] = CONFIG.GENOME_RANGES.speed;
+    const [vLo, vHi] = CONFIG.GENOME_RANGES.sight;
+    const [mLo, mHi] = CONFIG.GENOME_RANGES.metabolism;
+
+    const sp = ((h.speed - sLo) / (sHi - sLo) * 100).toFixed(0);
+    const si = ((h.sight - vLo) / (vHi - vLo) * 100).toFixed(0);
+    const me = ((h.meta  - mLo) / (mHi - mLo) * 100).toFixed(0);
+
+    document.getElementById('barSpeed').style.width = sp + '%';
+    document.getElementById('barSight').style.width = si + '%';
+    document.getElementById('barMeta').style.width  = me + '%';
+
+    document.getElementById('valSpeed').textContent = h.speed.toFixed(2);
+    document.getElementById('valSight').textContent = h.sight.toFixed(2);
+    document.getElementById('valMeta').textContent  = h.meta.toFixed(3);
+
+    this._drawChart();
+  }
+
+  _drawChart() {
+    const el  = document.getElementById('popChart');
+    const ctx = this._chartCtx;
+    const W   = el.width;
+    const H   = el.height;
+
+    ctx.fillStyle = '#05050f';
+    ctx.fillRect(0, 0, W, H);
+
+    if (this.history.length < 2) return;
+
+    const maxPop = Math.max(10, ...this.history.map(h => h.pop), ...this.history.map(h => h.pred));
+    const N      = CONFIG.HISTORY_LENGTH;
+
+    const preyPts = this.history.map((h, i) => ({
+      x: (i / (N - 1)) * W,
+      y: H - 4 - (h.pop  / maxPop) * (H - 8),
+    }));
+    const predPts = this.history.map((h, i) => ({
+      x: (i / (N - 1)) * W,
+      y: H - 4 - (h.pred / maxPop) * (H - 8),
+    }));
+
+    // Gradient fill onder prooi-lijn
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, 'rgba(80, 200, 255, 0.20)');
+    grad.addColorStop(1, 'rgba(80, 200, 255, 0.00)');
+    ctx.beginPath();
+    ctx.moveTo(preyPts[0].x, H);
+    ctx.lineTo(preyPts[0].x, preyPts[0].y);
+    for (let i = 1; i < preyPts.length; i++) ctx.lineTo(preyPts[i].x, preyPts[i].y);
+    ctx.lineTo(preyPts[preyPts.length - 1].x, H);
+    ctx.closePath();
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Prooi-lijn (blauw)
+    ctx.beginPath();
+    ctx.moveTo(preyPts[0].x, preyPts[0].y);
+    for (let i = 1; i < preyPts.length; i++) ctx.lineTo(preyPts[i].x, preyPts[i].y);
+    ctx.strokeStyle = '#6df';
+    ctx.lineWidth   = 1.5;
+    ctx.stroke();
+
+    // Roofdier-lijn (rood)
+    ctx.beginPath();
+    ctx.moveTo(predPts[0].x, predPts[0].y);
+    for (let i = 1; i < predPts.length; i++) ctx.lineTo(predPts[i].x, predPts[i].y);
+    ctx.strokeStyle = '#f64';
+    ctx.lineWidth   = 1.5;
+    ctx.stroke();
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// SECTION 8 — UI GLUE
+// ═══════════════════════════════════════════════════════════════════
+const canvas  = document.getElementById('simCanvas');
+const ctx     = canvas.getContext('2d');
+
+canvas.width  = CONFIG.COLS * CONFIG.CELL_SIZE;
+canvas.height = CONFIG.ROWS * CONFIG.CELL_SIZE;
+
+const stats    = new StatsTracker();
+const sim      = new Simulation(stats);
+const renderer = new Renderer(ctx);
+
+let running = false;
+
+// Controls
+const btnPlay  = document.getElementById('btnPlay');
+const sldSpeed = document.getElementById('sldSpeed');
+const speedVal = document.getElementById('speedValue');
+const btnReset = document.getElementById('btnReset');
+
+btnPlay.addEventListener('click', () => {
+  running = !running;
+  btnPlay.textContent = running ? '⏸ Pause' : '▶ Play';
+});
+
+sldSpeed.addEventListener('input', () => {
+  speedVal.textContent = sldSpeed.value + '×';
+});
+
+btnReset.addEventListener('click', () => {
+  sim.reset();
+});
+
+// Debug overlay — press D
+document.addEventListener('keydown', e => {
+  if (e.key === 'd' || e.key === 'D') renderer.debug = !renderer.debug;
+});
+
+// Click canvas → place food
+// Future: add mode variable here for remove/light/toxin/etc.
+canvas.addEventListener('click', e => {
+  const rect  = canvas.getBoundingClientRect();
+  const scaleX = canvas.width  / rect.width;
+  const scaleY = canvas.height / rect.height;
+  const gx = Math.floor((e.clientX - rect.left) * scaleX / CONFIG.CELL_SIZE);
+  const gy = Math.floor((e.clientY - rect.top)  * scaleY / CONFIG.CELL_SIZE);
+  sim.env.placeFood(gx, gy);
+});
+
+// rAF loop
+function loop() {
+  if (running) {
+    const steps = parseInt(sldSpeed.value);
+    sim.step(steps);
+  }
+  renderer.draw(sim.env, sim.creatures, sim.predators);
+  stats.updateDOM(sim.tick);
+  requestAnimationFrame(loop);
+}
+
+// Boot
+sim.init();
+stats.record(sim.creatures, sim.predators, 0);
+loop();
+</script>
+</body>
+</html>
